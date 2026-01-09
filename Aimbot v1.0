@@ -1,0 +1,297 @@
+------------------------------------------------
+-- SERVICES
+------------------------------------------------
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local Run = game:GetService("RunService")
+local player = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+local char = player.Character or player.CharacterAdded:Wait()
+local hum = char:WaitForChild("Humanoid")
+local hrp = char:WaitForChild("HumanoidRootPart")
+local isMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
+
+------------------------------------------------
+-- GUI (TOPO VERMELHO / CORPO PRETO)
+------------------------------------------------
+local gui = Instance.new("ScreenGui", player.PlayerGui)
+gui.Name = "AimbotV1"
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.fromScale(0.32, 0.62)
+frame.Position = UDim2.fromScale(0.05, 0.2)
+frame.BackgroundColor3 = Color3.fromRGB(0,0,0)
+frame.BorderSizePixel = 0
+
+local top = Instance.new("Frame", frame)
+top.Size = UDim2.fromScale(1, 0.1)
+top.BackgroundColor3 = Color3.fromRGB(180,0,0)
+top.BorderSizePixel = 0
+
+local title = Instance.new("TextLabel", top)
+title.Size = UDim2.fromScale(1,1)
+title.Text = "AIMBOT v1.0"
+title.TextScaled = true
+title.TextColor3 = Color3.new(1,1,1)
+title.BackgroundTransparency = 1
+
+-- DRAG COM LIMITE
+local dragging, dragStart, startPos
+top.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = i.Position
+		startPos = frame.Position
+	end
+end)
+
+UIS.InputChanged:Connect(function(i)
+	if dragging then
+		local delta = i.Position - dragStart
+		frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+
+		local vp = cam.ViewportSize
+		frame.Position = UDim2.fromOffset(
+			math.clamp(frame.AbsolutePosition.X, 0, vp.X - frame.AbsoluteSize.X),
+			math.clamp(frame.AbsolutePosition.Y, 0, vp.Y - frame.AbsoluteSize.Y)
+		)
+	end
+end)
+
+UIS.InputEnded:Connect(function()
+	dragging = false
+end)
+
+------------------------------------------------
+-- BUTTON FACTORY
+------------------------------------------------
+local function button(text, y)
+	local b = Instance.new("TextButton", frame)
+	b.Size = UDim2.fromScale(0.9, 0.075)
+	b.Position = UDim2.fromScale(0.05, y)
+	b.Text = text
+	b.BackgroundColor3 = Color3.fromRGB(30,30,30)
+	b.TextColor3 = Color3.new(1,1,1)
+	return b
+end
+
+------------------------------------------------
+-- BUTTONS
+------------------------------------------------
+local espBtn    = button("ESP: OFF",     0.12)
+local viewBtn   = button("VIEW: OFF",    0.21)
+local aimBtn    = button("AIMBOT: OFF",  0.30)
+
+local toolsLbl = Instance.new("TextLabel", frame)
+toolsLbl.Size = UDim2.fromScale(1,0.05)
+toolsLbl.Position = UDim2.fromScale(0,0.39)
+toolsLbl.Text = "TOOLS"
+toolsLbl.TextColor3 = Color3.new(1,1,1)
+toolsLbl.BackgroundTransparency = 1
+
+local jerkBtn   = button("JERK: OFF",    0.45)
+local tpBtn     = button("TP TOOL: OFF", 0.54)
+local noclipBtn = button("NOCLIP: OFF",  0.63)
+local flyBtn    = button("FLY: OFF",     0.72)
+
+local nameBox = Instance.new("TextBox", frame)
+nameBox.Size = UDim2.fromScale(0.9, 0.07)
+nameBox.Position = UDim2.fromScale(0.05, 0.82)
+nameBox.PlaceholderText = "Nome (3 letras)"
+nameBox.Visible = false
+nameBox.BackgroundColor3 = Color3.fromRGB(20,20,20)
+nameBox.TextColor3 = Color3.new(1,1,1)
+
+------------------------------------------------
+-- ESP
+------------------------------------------------
+local espOn = false
+local highlights = {}
+
+local function enableESP()
+	for _,p in pairs(Players:GetPlayers()) do
+		if p ~= player and p.Character then
+			local h = Instance.new("Highlight", p.Character)
+			h.FillColor = Color3.fromRGB(255,0,0)
+			highlights[p] = h
+		end
+	end
+end
+
+local function disableESP()
+	for _,h in pairs(highlights) do h:Destroy() end
+	highlights = {}
+end
+
+espBtn.MouseButton1Click:Connect(function()
+	espOn = not espOn
+	espBtn.Text = espOn and "ESP: ON" or "ESP: OFF"
+	if espOn then enableESP() else disableESP() end
+end)
+
+------------------------------------------------
+-- VIEW (PREFIX)
+------------------------------------------------
+local viewing = false
+
+local function findByPrefix(prefix)
+	local found
+	for _,p in pairs(Players:GetPlayers()) do
+		if p ~= player and p.Name:lower():sub(1,#prefix) == prefix then
+			if found then return nil end
+			found = p
+		end
+	end
+	return found
+end
+
+viewBtn.MouseButton1Click:Connect(function()
+	viewing = not viewing
+	viewBtn.Text = viewing and "VIEW: ON" or "VIEW: OFF"
+	nameBox.Visible = viewing
+	if not viewing then cam.CameraSubject = hum end
+end)
+
+nameBox.FocusLost:Connect(function()
+	if not viewing then return end
+	local t = nameBox.Text:lower()
+	if #t < 3 then return end
+	local p = findByPrefix(t)
+	if p and p.Character then
+		local h = p.Character:FindFirstChild("Humanoid")
+		if h then cam.CameraSubject = h end
+	end
+end)
+
+------------------------------------------------
+-- AIMBOT (PC + MOBILE)
+------------------------------------------------
+local aimbot, holding, touching = false, false, false
+
+local function getClosest(center)
+	local best, dist = nil, math.huge
+	for _,p in pairs(Players:GetPlayers()) do
+		if p ~= player and p.Character and p.Character:FindFirstChild("Head") then
+			local pos, on = cam:WorldToViewportPoint(p.Character.Head.Position)
+			if on then
+				local d = (Vector2.new(pos.X,pos.Y) - center).Magnitude
+				if d < dist then dist, best = d, p.Character.Head end
+			end
+		end
+	end
+	return best
+end
+
+Run.RenderStepped:Connect(function()
+	if not aimbot then return end
+	if isMobile and touching then
+		local c = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
+		local t = getClosest(c)
+		if t then cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, t.Position), 0.15) end
+	elseif not isMobile and holding then
+		local m = UIS:GetMouseLocation()
+		local t = getClosest(m)
+		if t then cam.CFrame = CFrame.new(cam.CFrame.Position, t.Position) end
+	end
+end)
+
+UIS.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton2 then holding = true end
+end)
+UIS.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton2 then holding = false end
+end)
+UIS.TouchStarted:Connect(function() touching = true end)
+UIS.TouchEnded:Connect(function() touching = false end)
+
+aimBtn.MouseButton1Click:Connect(function()
+	aimbot = not aimbot
+	aimBtn.Text = aimbot and "AIMBOT: ON" or "AIMBOT: OFF"
+end)
+
+------------------------------------------------
+-- JERK
+------------------------------------------------
+local jerkOn = false
+jerkBtn.MouseButton1Click:Connect(function()
+	jerkOn = not jerkOn
+	jerkBtn.Text = jerkOn and "JERK: ON" or "JERK: OFF"
+end)
+
+Run.Heartbeat:Connect(function()
+	if jerkOn then
+		hrp.AssemblyLinearVelocity += Vector3.new(math.random(-5,5), math.random(2,5), math.random(-5,5))
+	end
+end)
+
+------------------------------------------------
+-- TP TOOL
+------------------------------------------------
+local tpOn = false
+tpBtn.MouseButton1Click:Connect(function()
+	tpOn = not tpOn
+	tpBtn.Text = tpOn and "TP TOOL: ON" or "TP TOOL: OFF"
+end)
+
+UIS.InputBegan:Connect(function(i)
+	if not tpOn then return end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		local ray = cam:ScreenPointToRay(i.Position.X, i.Position.Y)
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 500)
+		if hit then hrp.CFrame = CFrame.new(hit.Position + Vector3.new(0,3,0)) end
+	end
+end)
+
+------------------------------------------------
+-- NOCLIP
+------------------------------------------------
+local noclipOn = false
+noclipBtn.MouseButton1Click:Connect(function()
+	noclipOn = not noclipOn
+	noclipBtn.Text = noclipOn and "NOCLIP: ON" or "NOCLIP: OFF"
+end)
+
+Run.Stepped:Connect(function()
+	if noclipOn then
+		for _,v in pairs(char:GetDescendants()) do
+			if v:IsA("BasePart") then v.CanCollide = false end
+		end
+	end
+end)
+
+------------------------------------------------
+-- FLY (INFINITE YIELD STYLE)
+------------------------------------------------
+local flyOn = false
+local bv, bg
+
+flyBtn.MouseButton1Click:Connect(function()
+	flyOn = not flyOn
+	flyBtn.Text = flyOn and "FLY: ON" or "FLY: OFF"
+
+	if flyOn then
+		bv = Instance.new("BodyVelocity", hrp)
+		bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+		bg = Instance.new("BodyGyro", hrp)
+		bg.MaxTorque = Vector3.new(1e5,1e5,1e5)
+		bg.P = 1e4
+	else
+		if bv then bv:Destroy() end
+		if bg then bg:Destroy() end
+	end
+end)
+
+Run.RenderStepped:Connect(function()
+	if flyOn and bv and bg then
+		bg.CFrame = cam.CFrame
+		local dir = Vector3.zero
+		if UIS:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+		if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+		if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+		if UIS:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+		if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0,1,0) end
+		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0,1,0) end
+		bv.Velocity = dir.Magnitude > 0 and dir.Unit * 60 or Vector3.zero
+	end
+end)
